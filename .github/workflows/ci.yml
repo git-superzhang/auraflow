@@ -1,0 +1,91 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install backend
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+      - name: Compile
+        working-directory: backend
+        run: python -m compileall -q app ../scripts ../tests/smoke/api_smoke.py
+      - name: API contracts and documentation links
+        working-directory: backend
+        env:
+          AURAFLOW_JWT_SECRET: ci-only-secret-not-for-production
+          AURAFLOW_API_KEY_PEPPER: ci-only-pepper-not-for-production
+        run: python ../scripts/check_api_contracts.py
+      - name: Tests
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite:////tmp/auraflow-ci.db
+          AURAFLOW_JWT_SECRET: ci-only-secret-not-for-production
+          AURAFLOW_API_KEY_PEPPER: ci-only-pepper-not-for-production
+          # 仅哈希，对应既有测试的一次性测试口令；只用于 GitHub 临时库，不能用于部署。
+          AURAFLOW_ADMIN_PASSWORD_HASH: '$argon2id$v=19$m=65536,t=3,p=4$gj/zGnuBOlKPOBqHXC5MIg$0K7f4XI+1mtGBttKe/Qh6RXZKJiNz5GGdIQzgULy4HM'
+        # 默认只跑快速回归；真实 Ollama/SearXNG/云端验收通过显式标记的外部测试执行。
+        run: |
+          rm -f /tmp/auraflow-ci.db /tmp/auraflow-ci.db-shm /tmp/auraflow-ci.db-wal
+          python -m pytest -q -m 'not integration and not external'
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        working-directory: frontend
+        run: npm ci
+      - name: Typecheck
+        working-directory: frontend
+        run: npm run typecheck
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+
+  smoke-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install smoke dependencies
+        run: python -m pip install 'httpx>=0.27'
+      - name: Smoke script requires explicit test credentials and approval
+        run: |
+          if env AURAFLOW_SMOKE_BASE_URL= AURAFLOW_SMOKE_USERNAME= \
+            AURAFLOW_SMOKE_PASSWORD= AURAFLOW_SMOKE_ALLOWED=0 \
+            python tests/smoke/api_smoke.py basics; then
+            echo "smoke script unexpectedly ran without credentials" >&2
+            exit 1
+          else
+            code=$?
+            test "$code" -eq 2
+          fi
+          if env AURAFLOW_SMOKE_BASE_URL=http://127.0.0.1:8000 \
+            AURAFLOW_SMOKE_USERNAME=ci-test AURAFLOW_SMOKE_PASSWORD=ci-not-a-real-password \
+            AURAFLOW_SMOKE_ALLOWED=0 \
+            python tests/smoke/api_smoke.py basics; then
+            echo "smoke script ran without AURAFLOW_SMOKE_ALLOWED=1" >&2
+            exit 1
+          else
+            code=$?
+            test "$code" -eq 2
+          fi

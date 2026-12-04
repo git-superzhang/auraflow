@@ -1,0 +1,23 @@
+[Unit]
+Description=AuraFlow backend (single worker)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=auraflow
+Group=auraflow
+WorkingDirectory=/opt/auraflow/backend
+EnvironmentFile=/opt/auraflow/backend/.env
+ExecStart=/opt/auraflow/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/auraflow/backend/data
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=AuraFlow nightly backup
+
+[Service]
+Type=oneshot
+User=auraflow
+Group=auraflow
+WorkingDirectory=/opt/auraflow/backend
+EnvironmentFile=/opt/auraflow/backend/.env
+ExecStart=/opt/auraflow/.venv/bin/python scripts/backup.py --keep 7
